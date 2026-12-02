@@ -15,7 +15,9 @@
 //               following user message · `reasoning` replay items and `include` dropped ·
 //               server-side-only tool types (web_search…) dropped.
 //   RESPONSES → streamed `function_call` items un-flattened back into the
-//               `{name, namespace}` shape codex routes on (SSE-aware, frame-preserving).
+//               `{name, namespace}` shape codex routes on (SSE-aware, frame-preserving) ·
+//               a JSON error object sent under HTTP 200 relayed with an error status, so
+//               codex reports it instead of retrying an empty stream (measured on Z.AI).
 //
 //  Key surface: ensureRunning(upstream:) → the port codex should dial · Rewrite (the pure,
 //  testable JSON transforms). Used by CustomProvider.providerOverrides() when
@@ -118,7 +120,8 @@ final class ResponsesTranslator: @unchecked Sendable {
         }
 
         var mapping: [String: (ns: String, name: String)] = [:]
-        if head.method == "POST", path.hasSuffix("/responses"), let body {
+        let isResponsesCall = head.method == "POST" && path.hasSuffix("/responses")
+        if isResponsesCall, let body {
             let (rewritten, map) = Rewrite.request(body)
             mapping = map
             request.httpBody = rewritten
@@ -135,7 +138,8 @@ final class ResponsesTranslator: @unchecked Sendable {
             // Non-SSE (errors, /models, stream:false) — buffer and relay verbatim.
             var buf = Data()
             for try await byte in bytes { buf.append(byte) }
-            try await Self.write(conn, Self.plainResponse(status: status, contentType: contentType, bodyData: buf))
+            let relayed = isResponsesCall ? Rewrite.hiddenFailureStatus(status: status, body: buf) ?? status : status
+            try await Self.write(conn, Self.plainResponse(status: relayed, contentType: contentType, bodyData: buf))
             return
         }
 
@@ -299,6 +303,20 @@ final class ResponsesTranslator: @unchecked Sendable {
                                              "text": "(screenshot returned by the tool call above:)"]]
             content += images
             return (item, ["role": "user", "content": content])
+        }
+
+        /// Some gateways answer a failed `/responses` call with HTTP 200 and a JSON error object
+        /// (Z.AI: `{"code":401,"msg":"token expired or incorrect","success":false}`). Codex only
+        /// looks at the status, reads the body as an event stream with nothing in it and retries,
+        /// so a rejected key looks like an endpoint that never answers. Returns the error status
+        /// to relay instead: the body's own `code` when that is an HTTP error status, else 400.
+        /// Nil for anything else, including a whole response from a server that ignored `stream`.
+        static func hiddenFailureStatus(status: Int, body: Data) -> Int? {
+            guard (200..<300).contains(status),
+                  let object = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any],
+                  object["object"] as? String != "response" else { return nil }
+            if let code = object["code"] as? Int, (400..<600).contains(code) { return code }
+            return 400
         }
 
         /// Rewrite one SSE `data:` payload: un-flatten function_call names back into the
