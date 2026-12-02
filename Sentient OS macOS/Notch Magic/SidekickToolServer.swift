@@ -20,6 +20,10 @@ actor SidekickToolServer {
     }
     private var calls: [String: Call] = [:]
     private var activeCall: String?
+    /// A wait_for_agent_event call can stay pending for hours. It yields to any newer call, so
+    /// a task is never locked out of its other tools (or its final answer) by its own wait.
+    private var parkedWait: String?
+    private var superseded: Set<String> = []
 
     init(interaction: SidekickInteraction) { self.interaction = interaction }
 
@@ -48,6 +52,7 @@ actor SidekickToolServer {
         if interaction.personalization != nil { tools.append(SidekickPersonalization.toolName) }
         if interaction.taskSummary != nil { tools.append(SidekickTaskSummary.toolName) }
         if interaction.quickActions != nil { tools += SidekickQuickActionTools.names }
+        if interaction.agents != nil { tools += AgentTools.names }
         let transport = LocalMCPServer(name: Self.name, tools: tools, timeout: Self.maximumWait, maximumBody: 1_048_576) { [weak self] data in
             guard let self, let rpc = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw CancellationError() }
             return try await self.response(rpc)
@@ -73,11 +78,14 @@ actor SidekickToolServer {
                 "capabilities": ["tools": [:]], "serverInfo": ["name": "Sidekick tools", "version": "2"]])
         case "ping": return try reply([:])
         case "tools/list":
-            return try reply(["tools": [Self.tool]
-                + (interaction.conversationRun == nil ? [] : SidekickConversationTools.schemas)
-                + (interaction.personalization == nil ? [] : [SidekickPersonalization.tool])
-                + (interaction.taskSummary == nil ? [] : [SidekickTaskSummary.tool])
-                + (interaction.quickActions == nil ? [] : SidekickQuickActionTools.schemas)])
+            // Built in steps: one long concatenation here outgrows the type checker.
+            var tools: [[String: Any]] = [Self.tool]
+            if interaction.conversationRun != nil { tools += SidekickConversationTools.schemas }
+            if interaction.personalization != nil { tools.append(SidekickPersonalization.tool) }
+            if interaction.taskSummary != nil { tools.append(SidekickTaskSummary.tool) }
+            if interaction.quickActions != nil { tools += SidekickQuickActionTools.schemas }
+            if interaction.agents != nil { tools += AgentTools.schemas }
+            return try reply(["tools": tools])
         case "tools/call":
             guard let params = rpc["params"] as? [String: Any], let name = params["name"] as? String else {
                 return try reply(Self.invalidArguments)
@@ -103,6 +111,10 @@ actor SidekickToolServer {
                 call = existing
             } else {
                 let quietMessage = name == "message_user"
+                if let parked = parkedWait, parked == activeCall, let waiting = calls[parked] {
+                    superseded.insert(parked); waiting.task.cancel()
+                    activeCall = nil; parkedWait = nil
+                }
                 guard activeCall == nil, (quietMessage || !interaction.hasActiveTools), !interaction.isWaiting, calls.count < 512 else {
                     if name == SidekickTaskSummary.toolName {
                         interaction.taskSummary?.reject(.toolBusy)
@@ -118,6 +130,10 @@ actor SidekickToolServer {
                 if SidekickQuickActionTools.names.contains(name), let actions = interaction.quickActions {
                     guard let request = try? SidekickQuickActionTools.decode(name, arguments) else { return try reply(Self.invalidArguments) }
                     action = { try await SidekickQuickActionTools.invoke(request, actions: actions) }
+                } else if AgentTools.names.contains(name), let agents = interaction.agents {
+                    guard let request = try? AgentTools.decode(name, arguments) else { return try reply(Self.invalidArguments) }
+                    if case .wait = request { parkedWait = key }
+                    action = { try await AgentTools.invoke(request, actions: agents) }
                 } else if SidekickConversationTools.names.contains(name), let run = interaction.conversationRun {
                     let encoded = try Self.json(arguments)
                     action = {
@@ -192,9 +208,18 @@ actor SidekickToolServer {
             do {
                 let result = try await call.task.value
                 if activeCall == key { activeCall = nil }
+                if parkedWait == key { parkedWait = nil }
                 return try reply(["content": [["type": "text", "text": String(decoding: result, as: UTF8.self)]]])
             } catch {
                 if activeCall == key { activeCall = nil }
+                if parkedWait == key { parkedWait = nil }
+                if AgentTools.names.contains(name) {
+                    if superseded.remove(key) != nil {
+                        return try reply(Self.toolError("This wait ended because the task made another Sidekick tool call. Wait again if it still needs to."))
+                    }
+                    if error is CancellationError { throw error }
+                    return try reply(Self.toolError((error as? LocalizedError)?.errorDescription ?? "The agent tool could not finish. Do not claim it succeeded."))
+                }
                 if SidekickQuickActionTools.names.contains(name) {
                     if error is CancellationError { throw error }
                     return try reply(Self.toolError((error as? LocalizedError)?.errorDescription ?? "The action could not finish. Do not claim it completed."))

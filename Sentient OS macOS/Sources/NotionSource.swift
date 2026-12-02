@@ -380,17 +380,45 @@ enum NotionSource {
             || !(object["unknown_block_ids"] as? [String] ?? []).isEmpty
         let title = object["title"] as? String ?? candidate.title
         guard title.utf8.count <= 4_000 else { throw DirectMCPError.invalidResponse }
-        guard let content = section("content", in: text) else { throw DirectMCPError.invalidResponse }
-        let properties = section("properties", in: text) ?? ""
+        let (properties, content) = try pageSections(in: text)
         guard content.utf8.count + properties.utf8.count <= pageByteCap else { throw DirectMCPError.tooLarge }
         return Page(id: candidate.id, title: title, url: stableURL(candidate.id), editedAt: timestamp,
                     partial: partial, properties: properties, content: content)
     }
 
-    static func section(_ name: String, in text: String) -> String? {
-        guard let start = text.range(of: "<" + name + ">"),
-              let end = text.range(of: "</" + name + ">", options: .backwards), start.upperBound <= end.lowerBound else { return nil }
-        return String(text[start.upperBound..<end.lowerBound])
+    /// A bodyless database row still carries its properties. Consume each whole section
+    /// before looking for its sibling so literal markup in a field stays in that field.
+    private static func pageSections(in text: String) throws -> (properties: String, content: String) {
+        var properties: Substring?
+        var content: Substring?
+        var remaining = text[...]
+
+        while let marker = remaining.range(of: #"</?(?:properties|content)>"#, options: .regularExpression) {
+            let opening = remaining[marker]
+            guard opening == "<properties>" || opening == "<content>" else { throw DirectMCPError.invalidResponse }
+            let isProperties = opening == "<properties>"
+            let valueAndRest = remaining[marker.upperBound...]
+            let end: Range<String.Index>?
+            if isProperties {
+                guard properties == nil else { throw DirectMCPError.invalidResponse }
+                // Property values can be JSON strings containing literal tags and escaped quotes.
+                let tokens = valueAndRest.ranges(of: #/"(?:[^"\\]|\\.)*"|<\/properties>/#)
+                end = tokens.first { valueAndRest[$0] == "</properties>" }
+            } else {
+                guard content == nil else { throw DirectMCPError.invalidResponse }
+                // Markdown can quote delimiters. Prefer the body's outer close, including
+                // envelopes with a properties section after the body.
+                end = valueAndRest.range(of: #"</content>(?=\s*(?:</page>)?\s*\z)"#, options: .regularExpression)
+                    ?? valueAndRest.range(of: #"</content>(?=\s*<properties>)"#, options: .regularExpression)
+                    ?? valueAndRest.range(of: "</content>", options: .backwards)
+            }
+            guard let end else { throw DirectMCPError.invalidResponse }
+            let value = valueAndRest[..<end.lowerBound]
+            if isProperties { properties = value } else { content = value }
+            remaining = valueAndRest[end.upperBound...]
+        }
+        guard properties != nil || content != nil else { throw DirectMCPError.invalidResponse }
+        return (String(properties ?? ""), String(content ?? ""))
     }
 
     static func date(_ value: String) -> Date? {

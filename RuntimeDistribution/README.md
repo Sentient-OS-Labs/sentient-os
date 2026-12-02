@@ -60,3 +60,13 @@ gracefully before replacement; a refusal or relaunch defers replacement without 
 
 Retaining old archives supports older builds and repairs. It does not establish that an older
 CLI can read state migrated by a newer CLI; test that separately before an app downgrade.
+
+## Windows archives
+
+The Windows app embeds its own manifest (`src/Sentient.ComputerUse/BundledCodexRelease.win-x64.json` in the Windows
+repository, written by its `scripts/prepare-runtime-release.ps1`). This Worker serves those archives from the same bucket.
+`windows-artifacts.json` is their allowlist: add an entry for every Windows archive before the Windows app that pins it is
+released, and never change or remove an entry. Upload each archive with
+`npx wrangler r2 object put sentient-runtime-releases/releases/<filename> --remote --file <path> --content-type <type>
+--cache-control "public, max-age=31536000, immutable"`, deploy the Worker, then verify the URLs as above.
+`/releases/manifest.json` keeps describing the macOS pins only.

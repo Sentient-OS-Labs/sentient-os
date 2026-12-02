@@ -3,6 +3,29 @@ import assert from 'node:assert/strict';
 import worker, { byteRange, release } from '../src/index.mjs';
 import previous from '../previous-artifacts.json' with { type: 'json' };
 
+import windows from '../windows-artifacts.json' with { type: 'json' };
+
+test('the Windows app pins are served by their exact size and hash', async () => {
+  assert.ok(windows.length >= 2);
+  for (const pinned of windows) {
+    const env = bucket({ metadata: { size: pinned.bytes } });
+    const address = `https://downloads.example/releases/${pinned.filename}`;
+    const head = await worker.fetch(new Request(address, { method: 'HEAD' }), env);
+    assert.equal(head.status, 200);
+    assert.equal(head.headers.get('Content-Length'), String(pinned.bytes));
+    assert.equal(head.headers.get('ETag'), `"sha256-${pinned.sha256}"`);
+    assert.equal(head.headers.get('Content-Type'), pinned.filename.endsWith('.zip') ? 'application/zip' : 'application/gzip');
+    const ranged = await worker.fetch(new Request(address, { headers: { Range: 'bytes=10-19', 'If-Range': `"sha256-${pinned.sha256}"` } }), env);
+    assert.equal(ranged.status, 206);
+    assert.equal(ranged.headers.get('Content-Range'), `bytes 10-19/${pinned.bytes}`);
+    // A stored object of another size is never served under a pinned name.
+    assert.equal((await worker.fetch(new Request(address), bucket({ metadata: { size: pinned.bytes + 1 } }))).status, 503);
+  }
+  // The published manifest still describes the macOS pins only.
+  const manifest = await (await worker.fetch(new Request('https://downloads.example/releases/manifest.json'), bucket())).json();
+  assert.equal(manifest.target, 'aarch64-apple-darwin');
+});
+
 const artifact = release.cli;
 const url = `https://downloads.example/releases/${artifact.filename}`;
 function bucket(options = {}) {

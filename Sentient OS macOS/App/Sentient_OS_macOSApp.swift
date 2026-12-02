@@ -128,6 +128,19 @@ struct SentientOSApp: App {
         .restorationBehavior(.disabled)
         .defaultLaunchBehavior(.suppressed)
 
+        // Agent Watch — the dev bench for watching and messaging the user's Codex and Claude Code
+        // agents. Opened from DEV TOOLS → "Agent Watch…".
+        Window("Agent Watch", id: AgentWatchDevView.windowID) {
+            AgentWatchDevView()
+                .environment(appState)
+                .preferredColorScheme(.dark)
+                .modifier(ComputerUseWindowGuard())
+        }
+        .windowResizability(.contentMinSize)
+        .defaultSize(width: 780, height: 820)
+        .restorationBehavior(.disabled)
+        .defaultLaunchBehavior(.suppressed)
+
         MenuBarExtra {
             MenuBarView()
                 .environment(appState)

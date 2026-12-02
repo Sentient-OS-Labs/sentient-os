@@ -215,27 +215,39 @@ struct AnalysisPopover: View {
     }
 
     private var analyzeButton: some View {
-        Button(action: onAnalyze) {
-            Text(analyzeButtonTitle)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(armed ? .black : .white.opacity(0.35))
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 10)
-                .background(Capsule(style: .continuous)
-                    .fill(armed ? Color.white : Color.white.opacity(0.08)))
-                .overlay(Capsule(style: .continuous)
-                    .stroke(armed ? .clear : .white.opacity(0.1), lineWidth: 1))
-                .contentShape(Capsule())
-        }
-        .buttonStyle(PressScaleStyle())
-        .background(GlowHalo(active: armed, intensity: 0.28))
-        .disabled(!armed)
+        PopoverPrimaryButton(title: analyzeButtonTitle, enabled: armed, action: onAnalyze)
     }
 
     private var analyzeButtonTitle: String {
         if processing.isBusy || processing.record.status == .requested { return "View progress" }
         if processing.paused { return "Resume Analysis" }
         return processing.record.status == .scheduled ? "Start now" : "Analyze Now"
+    }
+}
+
+/// A Home dropdown's one primary action: a full-width white pill with the halo, dimmed while it
+/// cannot act. Shared by the Analysis and Agents dropdowns.
+struct PopoverPrimaryButton: View {
+    let title: String
+    var enabled = true
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(enabled ? .black : .white.opacity(0.35))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 10)
+                .background(Capsule(style: .continuous)
+                    .fill(enabled ? Color.white : Color.white.opacity(0.08)))
+                .overlay(Capsule(style: .continuous)
+                    .stroke(enabled ? .clear : .white.opacity(0.1), lineWidth: 1))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(PressScaleStyle())
+        .background(GlowHalo(active: enabled, intensity: 0.28))
+        .disabled(!enabled)
     }
 }
 

@@ -19,6 +19,8 @@ enum SelfTest {
             switch mode {
             case "connectorlab": await ConnectorLab.run()
             case "writingstyle": await WritingStyleTests.run()
+            case "agentwatch": await AgentWatchLab.run()
+            case "agentsupervisor": await AgentSupervisorLab.run()
             default: Log("SELFTEST: unknown mode '\(mode)'")
             }
             exit(0)

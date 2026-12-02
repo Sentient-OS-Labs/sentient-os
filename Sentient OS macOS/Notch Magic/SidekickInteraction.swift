@@ -21,6 +21,7 @@ nonisolated final class SidekickInteraction: Sendable {
     let taskSummary: SidekickTaskSummary?
     let conversationRun: SidekickConversationRun?
     let quickActions: SidekickQuickActions?
+    let agents: AgentTools.Actions?
     let onWorkWindow: (@MainActor @Sendable (SidekickWorkWindow?) -> Void)?
     let computerUseCheckConsent = ComputerUseDiagnosticConsent()
     let request: @MainActor @Sendable (SidekickQuestion) async throws -> SidekickAnswer
@@ -52,6 +53,7 @@ nonisolated final class SidekickInteraction: Sendable {
          taskSummary: SidekickTaskSummary? = nil,
          conversationRun: SidekickConversationRun? = nil,
          quickActions: SidekickQuickActions? = nil,
+         agents: AgentTools.Actions? = nil,
          onWorkWindow: (@MainActor @Sendable (SidekickWorkWindow?) -> Void)? = nil,
          diagnosticTaskID: UUID = UUID(), diagnosticAttempt: Int = 1,
          request: @escaping @MainActor @Sendable (SidekickQuestion) async throws -> SidekickAnswer) {
@@ -62,6 +64,7 @@ nonisolated final class SidekickInteraction: Sendable {
         self.taskSummary = taskSummary
         self.conversationRun = conversationRun
         self.quickActions = quickActions
+        self.agents = agents
     }
     /// A snapshot taken before this request was recorded, shared by computer and connector legs.
     var promptInstructions: String {
@@ -71,6 +74,7 @@ nonisolated final class SidekickInteraction: Sendable {
             + "\n\n" + (personalization?.promptInstructions ?? "")
             + (taskSummary == nil ? "" : "\n\n" + SidekickTaskSummary.promptInstructions)
             + (quickActions == nil ? "" : "\n\n" + SidekickQuickActionTools.instructions)
+            + (agents == nil ? "" : "\n\n" + AgentTools.instructions)
     }
 
     var hasActiveTools: Bool { wait.withLock { !$0.activeTools.isEmpty } }

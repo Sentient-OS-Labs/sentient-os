@@ -71,7 +71,7 @@ final class AppState {
             commandCoordinator.refreshQuickActionShortcuts()
             if hasCompletedOnboarding, !oldValue {
                 Analytics.signal("Onboarding.homeReached")
-                if ProcessInfo.processInfo.environment["SENTIENT_SELFTEST"] == nil { startAfterHome() }
+                if ProcessInfo.processInfo.environment["SENTIENT_SELFTEST"] == nil { startAfterHome(); keepClaudeHooksCurrent() }
             }
         }
     }
@@ -86,6 +86,7 @@ final class AppState {
         self.hasCompletedPersonalSetup = PersonalSetupProgress.isComplete()
         self.hasCompletedFirstSidekickTask = UserDefaults.standard.bool(forKey: PersonalSetupProgress.firstTaskKey)
         self.notch = NotchWindowController(coordinator: commandCoordinator)
+        commandCoordinator.run.makeAgentActions = { AgentRegistry.isEnabled ? .live() : nil }
 
         SafeAppRelaunch.shared.configure(self)
         if !isTesting, let saved = PermissionRelaunchDraft.take() {
@@ -149,6 +150,8 @@ final class AppState {
         // The introduction's isolated demo and ordinary post-model Sidekick share the notch.
         startInterfaceIfReady()      // the upgrade must finish before Sidekick or its notch can appear
         dockPolicy.start()           // drop the Dock icon whenever the home window closes
+        if AgentRegistry.isEnabled { Task { await AgentRegistry.shared.start() } }   // on while an agent is handed over (Home's agent list) or the Dev Tools switch is on
+        if hasCompletedOnboarding { keepClaudeHooksCurrent() }
         update.start()               // start Sparkle + one silent launch check (gates a mandatory update)
         UpdateNotice.checkAtLaunch() // version changed since last run → macOS notif + the in-app changelog capsule
         LifetimeUpgradeAnnouncement.shared.start()
@@ -181,6 +184,17 @@ final class AppState {
         hasStartedInterface = true
         commandCoordinator.start()
         notch.start()
+    }
+
+    /// Sentient's Claude Code hooks, so it can answer for an agent the user hands over: added
+    /// once on a Mac where Claude Code is in use, then kept at what this version adds.
+    private func keepClaudeHooksCurrent() {
+        Task.detached(priority: .utility) {
+            do {
+                let upkeep = try ClaudeHookInstaller.keepCurrent()
+                if upkeep != .unchanged { Log("agent watch: hooks \(upkeep.rawValue)") }
+            } catch { Log("agent watch: hook upkeep failed \(ErrorLabel(error))") }
+        }
     }
 
     /// Home starts monitoring only persisted analysis intent. Scheduling is explicitly chosen

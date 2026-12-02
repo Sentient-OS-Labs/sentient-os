@@ -148,6 +148,27 @@ struct DevToolsView: View {
         .buttonStyle(.plain)
     }
 
+    /// One door into the AGENT WATCH window: the switch, the list of the user's Codex and Claude
+    /// Code agents to pick from, and the test controls behind its Advanced section.
+    private var agentWatchSection: some View {
+        Button { openWindow(id: AgentWatchDevView.windowID) } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "eye")
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Agent Watch…").font(.callout.weight(.medium)).foregroundStyle(.white)
+                    Text("Hand agents over · Sentient answers their questions and decides their approvals")
+                        .font(.caption2).foregroundStyle(Theme.faint)
+                }
+                Spacer()
+                Image(systemName: "arrow.up.forward.app").foregroundStyle(Theme.faint)
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity)
+            .background(.white.opacity(0.03), in: RoundedRectangle(cornerRadius: 12))
+        }
+        .buttonStyle(.plain)
+    }
+
     /// The 3-way deck mode, inline: which deck the home deals. Three segment buttons; clicking one
     /// switches the mode and the home re-deals instantly (HomeView re-deals on the deck change).
     private var proactiveCardsSection: some View {
@@ -326,6 +347,7 @@ struct DevToolsView: View {
                 VStack(spacing: 22) {
                     sourcePicker
                     overnightSection
+                    agentWatchSection
 
                     if Self.modelPath == nil {
                         Text("On-device model not found — place \(ModelLocator.fileName) next to the .xcodeproj, or set SENTIENT_MODEL_PATH.")

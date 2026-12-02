@@ -222,6 +222,33 @@ enum NotionCurationTests {
                   "Notion currency formatting alone does not fail a read")
             check(accepted != nil, "lower bound included")
             let missing = NotionSource.Candidate(id: String(repeating: "a", count: 32), title: "Unread page", url: NotionSource.stableURL(String(repeating: "a", count: 32)))
+            let properties = #"{"Status":"Done","Due":"Friday","Example":"\"</properties><content>sample</content>"}"#
+            let fieldsOnly = "<properties>" + properties + "</properties>"
+            let thirdID = String(repeating: "b", count: 32)
+            let third = NotionSource.Candidate(id: thirdID, title: "Third page", url: NotionSource.stableURL(thirdID))
+            for mode in [MCPSource.ReadMode.initial, .iterative] {
+                let batch = try await NotionSource.collectPages([candidate, missing, third], window: window, mode: mode) { item in
+                    try page(["url": item.url, "text": item == missing ? fieldsOnly : "<content>Ordinary notes.</content>"])
+                }
+                check(batch.pages.map(\.id) == [candidate.id, missing.id, third.id] && batch.skippedCount == 0,
+                      "properties-only row and surrounding pages reach summarization in \(mode)")
+                let row = batch.pages.first { $0.id == missing.id }
+                check(row?.properties == properties && row?.content == "",
+                      "structured fields survive verbatim, including literal content tags")
+            }
+            let emptyBody = try NotionSource.page(page(["text": fieldsOnly + "<content></content>"]), candidate: candidate, window: window)
+            check(emptyBody?.content == "" && emptyBody?.properties == properties, "explicit empty body retains fields")
+            let quoted = "An example:\n```\n</content>\n```"
+            let quotedBody = try NotionSource.page(page(["text": fieldsOnly + "<content>" + quoted + "</content>"]),
+                                                  candidate: candidate, window: window)
+            check(quotedBody?.content == quoted, "a literal delimiter in Markdown does not cut the body short")
+            check(try NotionSource.page(page(["text": fieldsOnly, "truncated": true]), candidate: candidate, window: window)?.partial == true,
+                  "properties-only pages preserve explicit partial metadata")
+            for broken in [fieldsOnly + "<content>cut off", fieldsOnly + "</content>", "<properties>cut off"] {
+                rejects("incomplete field delimiters cannot become a valid empty body") {
+                    _ = try NotionSource.page(page(["text": broken]), candidate: candidate, window: window)
+                }
+            }
             let partialRead = try await NotionSource.collectPages([candidate, missing], window: window) { item in
                 if item.id == missing.id { throw DirectMCPError.tooLarge }
                 return try page(["page_last_edited_at": "2026-03-01T12:00:00Z"])
@@ -305,7 +332,7 @@ enum NotionCurationTests {
             let verdictSchema = (rootSchema["properties"] as! [String: Any])["tools"] as! [String: Any]
             check(Set(verdictSchema["required"] as! [String]) == Set(connection.tools.map(\.name)), "classifier schema requires every observed tool")
             check(verdictSchema["additionalProperties"] as? Bool == false, "classifier schema refuses invented tool names")
-            check(connection.actionNames == ["notion-create-pages", "notion-fetch"], "old write verdict cannot enable reviewed destructive or agent tools")
+            check(connection.actionNames == connection.tools.map(\.name).sorted(), "stale classifications preserve the advertised action inventory")
             check(connection.readNames == ["notion-fetch"], "native read policy remains narrow")
             check(connection.kbEligible && !connection.kbPolicyReady, "Notion remains selectable while missing discovery reads prevents execution")
             var eligible = connection
@@ -370,25 +397,32 @@ enum NotionCurationTests {
                 origin: legacyOrigin, replaceNotes: false)
             let observedModes = OSAllocatedUnfairLock(initialState: [MCPSource.ReadMode]())
             try await ModelBackend.$runOverride.withValue(.chatgpt) {
-                let failing: MCPSource.Reader = { _, _, mode, _ in
-                    observedModes.withLock { $0.append(mode) }
-                    throw MCPSource.MCPError.toolFailure(slug: "notion")
+                func fixtureReader(text: String) -> MCPSource.Reader {
+                    { _, _, mode, readWindow in
+                        observedModes.withLock { $0.append(mode) }
+                        let fetched = try await NotionSource.collectPages([candidate], window: readWindow, mode: mode) { item in
+                            ["structuredContent": ["metadata": ["type": "page"], "url": item.url,
+                                "page_last_edited_at": "2026-09-14T12:00:00Z", "text": text]]
+                        }
+                        if fetched.pages.isEmpty { return .quiet(itemCount: fetched.inspectedCount) }
+                        return try await NotionSource.parseSummary(reply, content: fetched, slug: "notion")
+                    }
                 }
                 do {
-                    _ = try await MCPSource.run(slug: connection.slug, mode: .iterative, store: store, now: upper, reader: failing)
-                    check(false, "failed historical catch-up throws")
-                } catch { check(true, "failed historical catch-up throws") }
+                    _ = try await MCPSource.run(slug: connection.slug, mode: .iterative, store: store, now: upper,
+                                                reader: fixtureReader(text: fieldsOnly + "<content>cut off"))
+                    check(false, "malformed historical row must throw")
+                } catch DirectMCPError.invalidResponse { check(true, "malformed historical row rejected") }
                 let failedCheckpoint = try await store.mcpCheckpoint(bucket)
                 let failedNotes = await store.notes()
-                check(failedCheckpoint?.origin == legacyOrigin && failedNotes.count == 1,
+                check(failedCheckpoint?.origin == legacyOrigin && failedCheckpoint?.mark.order == lower.timeIntervalSince1970 && failedNotes.count == 1,
                       "failed catch-up preserves old checkpoint and pending summary")
-                let reader: MCPSource.Reader = { _, _, mode, _ in
-                    observedModes.withLock { $0.append(mode) }; return summary
-                }
+                let reader = fixtureReader(text: fieldsOnly)
                 _ = try await MCPSource.run(slug: connection.slug, mode: .iterative, store: store, now: upper, reader: reader)
                 check((await store.notes()).count == 2, "automatic catch-up appends without deleting pending knowledge")
                 _ = try await MCPSource.run(slug: connection.slug, mode: .iterative, store: store,
                     now: upper.addingTimeInterval(60), reader: reader)
+                check((await store.notes()).count == 2, "later read does not duplicate the recovered summary")
                 check(observedModes.withLock { $0 } == [.initial, .initial, .iterative],
                       "legacy checkpoint retries historical import until success, then returns to incremental reads")
             }

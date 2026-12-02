@@ -74,6 +74,8 @@ final class CommandRunModel {
     let recovery = SidekickRecovery()
     @ObservationIgnored var onRecoveryResumed: (() -> Void)?
     @ObservationIgnored var makeQuickActions: ((String) -> SidekickQuickActions)?
+    /// Agent Watch's tools for one run; nil while the feature is off.
+    @ObservationIgnored var makeAgentActions: (() -> AgentTools.Actions?)?
     private(set) var interaction: SidekickInteraction?
     private(set) var runID = UUID()
     @ObservationIgnored private var retryAction: ((String) -> Void)?
@@ -318,6 +320,7 @@ final class CommandRunModel {
             taskSummary: source == "proactive_card" ? nil : SidekickTaskSummary(),
             conversationRun: conversationTask,
             quickActions: makeQuickActions?(source),
+            agents: makeAgentActions?(),
             onWorkWindow: { [weak self] target in
                 guard let self, self.runID == generation, self.isRunning else { return }
                 self.activeWorkWindow = target

@@ -190,6 +190,7 @@ enum PermissionWaitDraft { static func clear() {} }
 enum SidekickInstructionStore { static func resetLearning() {} }
 @MainActor final class NativePermissionCheck { static let shared = NativePermissionCheck(); var isChecking=false; var holdClose=false; func close() async { while holdClose { try? await Task.sleep(for: .milliseconds(5)) } }; func beginTeardown() async {}; func endTeardown() {} }
 @MainActor final class ComputerUseDoctor { static let shared = ComputerUseDoctor(); var isRunning=false; func clear(defaults: UserDefaults) async {} }
+enum AgentRegistry { static func teardown(defaults: UserDefaults) async {} }
 @MainActor enum HostedConnectorSetup {
     static var active = false
     static func beginTeardown() async { active = true }
@@ -240,7 +241,9 @@ fixture = fixture.replace('// FOLDER_MIGRATION', member(selection, 'static func 
 fixture = fixture.replace('// CHOOSE', member(processing, 'func choose('))
 fixture = fixture.replace('// SCHEDULER_POLICY', '\n'.join(member(scheduler, s) for s in ('var isEnabled:', 'func enableAfterSetup(')))
 fixture = fixture.replace('// APP_PROPERTIES', '\n'.join(member(app, s) for s in ('var hasCompletedPersonalSetup:', 'var hasCompletedOnboarding:')))
-fixture = fixture.replace('// APP_POLICY', '\n'.join(member(app, s) for s in ('private func startAfterHome(', 'func finishPersonalSetup(', 'func didResetPersonalData(')))
+fixture = fixture.replace('// APP_POLICY', '\n'.join(member(app, s) for s in ('private func startAfterHome(', 'func finishPersonalSetup(', 'func didResetPersonalData('))
+                          # A stand-in: this suite never touches Claude Code's settings.
+                          + '\n    private func keepClaudeHooksCurrent() {}')
 
 checks = r'''
 extension SafeAppRelaunch { func fixtureWait() async { await preparation?.value } }
