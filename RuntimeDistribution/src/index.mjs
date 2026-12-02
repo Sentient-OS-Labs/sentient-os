@@ -2,11 +2,14 @@
 // No account tokens, uploads, directory listings or inference requests enter this service.
 import approved from '../../Sentient OS macOS/Cloud/BundledCodexRelease.json' with { type: 'json' };
 import previous from '../previous-artifacts.json' with { type: 'json' };
+// The signed Windows app pins its own archives (its manifest lives in the Windows repository). Every Windows archive ever
+// published stays listed, exactly like previous-artifacts.json: filename, size and SHA-256 are immutable.
+import windows from '../windows-artifacts.json' with { type: 'json' };
 
 // Old signed app builds keep requesting their pinned URLs, including for repair and
 // resumed downloads. Retain those exact bytes when the current release advances.
 const artifacts = new Map();
-for (const artifact of [...previous, approved.cli, approved.helper]) {
+for (const artifact of [...previous, ...windows, approved.cli, approved.helper]) {
   const path = `/releases/${artifact.filename}`;
   const existing = artifacts.get(path);
   if (existing && (existing.sha256 !== artifact.sha256 || existing.bytes !== artifact.bytes)) {

@@ -55,6 +55,7 @@ enum FactoryReset {
         await conversation.drainBackgroundWork()
         await ComputerUseDoctor.shared.clear(defaults: defaults)
         await NativePermissionCheck.shared.close()
+        await AgentRegistry.teardown(defaults: defaults)
         // Invalidate in-flight learning before any suspension; explicit settings survive.
         SidekickInstructionStore.resetLearning()
         await HostedConnectorSetup.beginTeardown()

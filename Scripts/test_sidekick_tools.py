@@ -23,7 +23,10 @@ FILES = [
      ROOT / "Sentient OS macOS/Cloud/AgentStatus.swift",
      ROOT / "Sentient OS macOS/System/CustomInstructions.swift",
      ROOT / "Sentient OS macOS/Diagnostics/SidekickDiagnostics.swift",
-     ROOT / "Scripts/Fixtures/HostedInferenceStub.swift"]
+     ROOT / "Scripts/Fixtures/HostedInferenceStub.swift",
+     ROOT / "Sentient OS macOS/Agents/AgentTools.swift",
+     ROOT / "Sentient OS macOS/Agents/WatchedAgent.swift",
+     ROOT / "Sentient OS macOS/Agents/AgentRequest.swift"]
 
 STUBS = r'''
 import Foundation

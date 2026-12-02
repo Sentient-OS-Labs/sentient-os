@@ -3,7 +3,7 @@
 import SwiftUI
 
 enum HomePersonalFeature: String, CaseIterable, Identifiable {
-    case doubleTap, proactive, knowledge, sidekick
+    case doubleTap, proactive, knowledge, sidekick, agents
     var id: String { rawValue }
 
     var title: String {
@@ -12,6 +12,7 @@ enum HomePersonalFeature: String, CaseIterable, Identifiable {
         case .proactive: "Proactive Intelligence"
         case .knowledge: "Knowledge base"
         case .sidekick: "Personal Sidekick"
+        case .agents: "Manage my agents"
         }
     }
     var detail: String {
@@ -20,6 +21,7 @@ enum HomePersonalFeature: String, CaseIterable, Identifiable {
         case .proactive: "Work prepared before you ask."
         case .knowledge: "Your projects, people, and commitments."
         case .sidekick: "Help that already knows your context."
+        case .agents: "Your agents, managed for you."
         }
     }
     var symbol: String {
@@ -28,6 +30,7 @@ enum HomePersonalFeature: String, CaseIterable, Identifiable {
         case .proactive: "sunrise"
         case .knowledge: "books.vertical"
         case .sidekick: "sparkles"
+        case .agents: "terminal"
         }
     }
 }
@@ -310,6 +313,8 @@ struct HomePersonalFeaturePreview: View {
                                   onNavigate: { pageRevision &+= 1 }, onClose: onClose)
         case .sidekick:
             HomeSidekickShowcase(reducedMotion: reducedMotion, compact: width < 430, onNavigate: { pageRevision &+= 1 })
+        case .agents:
+            HomeAgentsShowcase(reducedMotion: reducedMotion, compact: width < 430)
         }
     }
 }

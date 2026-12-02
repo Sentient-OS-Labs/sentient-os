@@ -115,7 +115,7 @@ import SwiftUI
                 nodes.contains { $0.identifier == identifier && $0.frame.width > 0 && content.insetBy(dx: -1, dy: -1).contains($0.frame) }
             }
             if let finish = find("personalSetup.finish"), let composer = find("sidekick.composer"),
-               let lastFeature = find("personalSetup.feature.sidekick") {
+               let lastFeature = HomePersonalFeature.allCases.last.flatMap({ find("personalSetup.feature." + $0.rawValue) }) {
                 checks[name + "_setup_below_rewards"] = finish.frame.maxY < lastFeature.frame.minY
                 checks[name + "_workspace_left_of_setup"] = composer.frame.maxX < finish.frame.minX
                 checks[name + "_suggestions_above_composer"] = HomeSidekickSuggestions.initialSuggestions.allSatisfy {
@@ -159,7 +159,8 @@ import SwiftUI
         }
         checks["starts_with_all_examples_closed"] = !elements().contains { $0.identifier.hasPrefix("personalSetup.preview.") }
         checks["pending_setup_admits_sidekick"] = find("sidekick.composer") != nil && find("sidekick.readyInvitation") != nil
-        checks["pending_setup_has_four_rewards"] = HomePersonalFeature.allCases.allSatisfy { find("personalSetup.feature." + $0.rawValue) != nil }
+        checks["pending_setup_has_every_reward"] = HomePersonalFeature.allCases.allSatisfy { find("personalSetup.feature." + $0.rawValue) != nil }
+        checks["agents_locked_until_setup_finishes"] = find("personalSetup.feature.agents") != nil && find("navigation.agents") == nil
         recordLayout("standard")
         try await capture("personal-setup-01-standard")
         try await click("personalSetup.feature.knowledge")
@@ -233,6 +234,13 @@ import SwiftUI
         if presentationCapture { try await capture("showcase-sidekick-brief") }
         try await click("personalSetup.sidekick.back")
         checks["sidekick_back_restores_example_conversation"] = find("personalSetup.sidekick.openBrief") != nil
+        try await click("personalSetup.preview.close")
+
+        try await click("personalSetup.feature.agents")
+        checks["agents_example_starts_waiting"] = find("personalSetup.agents.handOver") != nil && find("personalSetup.agents.answer") == nil
+        try await click("personalSetup.agents.handOver")
+        checks["agents_example_answers_locally"] = find("personalSetup.agents.answer") != nil
+        if presentationCapture { try await capture("showcase-agents-answered") }
         try await click("personalSetup.preview.close")
 
         try await click("personalSetup.feature.doubleTap")
@@ -352,7 +360,72 @@ import SwiftUI
             && presentation.cards.entries.first?.action != nil
         checks["completed_setup_keeps_composer_and_history"] = find("sidekick.composer") != nil && conversation.draft == draft
             && conversation.generation != nil
+        // Finishing setup unlocks the Agents button: in the top bar, directly left of Analysis.
+        if let agents = find("navigation.agents"), let analysis = find("navigation.analysis") {
+            checks["finished_setup_unlocks_agents_button"] = agents.frame.maxX <= analysis.frame.minX
+                && analysis.frame.minX - agents.frame.maxX < 24 && abs(agents.frame.midY - analysis.frame.midY) < 1
+        } else { checks["finished_setup_unlocks_agents_button"] = false }
         try await capture("personal-setup-05-completed-cards")
+
+        // The Agents dropdown's layout with sample agents. The live dropdown is not opened here:
+        // it would read this Mac's real agents, which an isolated fixture must not do.
+        let finishedHome = host.rootView
+        // Every time a switch is thrown, as the dropdown would hear it.
+        final class Switched { var all: [String] = [] }
+        let switched = Switched()
+        host.rootView = AnyView(AgentsPopoverContent(agents: AgentsPopoverContent.samples,
+            managed: ["claude_code:a", "claude_code:b"], lastDecisions: AgentsPopoverContent.sampleDecisions,
+            understood: AgentsPopoverContent.sampleUnderstood, told: ["claude_code:a": AgentsPopoverContent.sampleTold], hooksInstalled: false,
+            onManage: { agent, on in switched.all.append(agent.id + (on ? " on" : " off")) })
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .frame(maxWidth: .infinity, maxHeight: .infinity).background(Color(white: 0.16)).preferredColorScheme(.dark))
+        try await settle()
+        checks["agent_list_shows_every_agent"] = AgentsPopoverContent.samples.allSatisfy { find("agents.manage." + $0.id) != nil }
+            && find("agents.claudeCode.connect") != nil
+        // A managed agent's row says what Sentient thinks the user wants, and opens to show the rest.
+        // A row that opens is one button holding all its text; one with nothing more to show is not.
+        func rowA() -> SidekickPolishLab.Element? { find("agents.row.claude_code:a") }
+        func openA() -> Bool { rowA()?.label.contains("Retries stop after three attempts") == true }
+        func clickA(_ x: CGFloat, fromTop y: CGFloat) async throws {
+            guard let row = rowA() else { throw Failure.accessibility }
+            window.makeKey()
+            try SidekickPolishLab.postClick(window: window, screenPoint: CGPoint(x: row.frame.minX + x, y: row.frame.maxY - y))
+            try await settle()
+        }
+        checks["agent_row_says_what_the_user_wants"] = rowA()?.label.contains("welcome email retried") == true && !openA()
+            && find("agents.goal.claude_code:b") != nil && find("agents.goal.codex:c") == nil
+        try await capture("personal-setup-agents-sheet")
+        try await click("agents.row.claude_code:a")
+        checks["agent_row_opens_to_its_details"] = openA()
+        try await capture("personal-setup-agents-sheet-opened")
+        // Looking at an agent never takes it back: a click on a managed row's text opens or
+        // closes it, and a click on any other row does nothing. Only the switch switches.
+        try await clickA(70, fromTop: 16)        // on its title
+        let closedByTitle = !openA()
+        try await clickA(120, fromTop: 62)       // on what the user wants
+        let openedByGoal = openA()
+        try await clickA(140, fromTop: 130)      // on the opened details
+        checks["agent_row_click_opens_and_never_switches"] = closedByTitle && openedByGoal && !openA() && switched.all.isEmpty
+        try await click("agents.goal.claude_code:b")    // managed, with nothing more to show
+        try await click("agents.title.codex:c")         // not managed
+        checks["agent_row_with_nothing_to_open_ignores_clicks"] = switched.all.isEmpty
+            && find("agents.row.claude_code:b") == nil && find("agents.row.codex:c") == nil
+        try await click("agents.manage.codex:c")
+        try await click("agents.manage.claude_code:a")
+        checks["agent_switch_alone_hands_over_and_takes_back"] = switched.all == ["codex:c on", "claude_code:a off"]
+        // A near miss on the small switch still means the switch.
+        if let small = find("agents.manage.claude_code:b") {
+            window.makeKey()
+            try SidekickPolishLab.postClick(window: window, screenPoint: CGPoint(x: small.frame.minX - 5, y: small.frame.midY))
+            try await settle()
+        }
+        checks["agent_switch_takes_a_near_miss"] = switched.all.last == "claude_code:b off" && switched.all.count == 3
+        // A refresh keeps every row where it was and puts a new agent last.
+        let shownOrder = ["codex:c", "claude_code:a"]
+        checks["agent_rows_keep_their_place"] = AgentsPopover.placed(AgentsPopoverContent.samples, after: shownOrder).map(\.id)
+            == ["codex:c", "claude_code:a", "claude_code:b"]
+            && AgentsPopover.placed(Array(AgentsPopoverContent.samples.dropFirst()), after: shownOrder + ["claude_code:b"]).map(\.id) == ["codex:c", "claude_code:b"]
+        host.rootView = finishedHome; try await settle()
 
         // Reproduce Settings Reset from an already-used conversation in the same process.
         // Only the fixture's chat is cleared. The production post-reset UI handoff is shared
@@ -392,7 +465,7 @@ import SwiftUI
         }
         checks["personal_setup_never_starts_analysis"] = !app.processing.isBusy && !app.processing.initialComplete
         checks["saved_instructions_preserved"] = try SidekickInstructionStore.read().text == memory
-        checks["expected_owned_window_captures"] = captures.count == (presentationCapture ? 20 : 11)
+        checks["expected_owned_window_captures"] = captures.count == (presentationCapture ? 24 : 14)
         completed = true; phase = "complete"
         return checks
     }

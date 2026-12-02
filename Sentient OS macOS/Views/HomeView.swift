@@ -95,6 +95,7 @@ struct HomeView: View {
     @State private var showGmailConnect = false
     @State private var showCalendarConnect = false
     @State private var showAppleMailPicker = false
+    @State private var showAgents = false
     @State private var codex = CodexSetup.shared
     @State private var showCodexSignIn = false
     @State private var dismissedCodexSignInReminder = false
@@ -400,6 +401,14 @@ struct HomeView: View {
                     .keyboardShortcut("f", modifiers: .command)
                 SidekickClearChatButton(coordinator: appState.commandCoordinator, presentation: presentation)
             }
+            // Unlocked by finishing setup; until then it is a row in the setup panel.
+            if !kbOnly && !personalSetupPending {
+                NavItem(title: compact ? nil : "Agents", icon: "terminal") { showAgents = true }
+                    .accessibilityIdentifier("navigation.agents")
+                    .accessibilityLabel("Manage my agents")
+                    .help("Manage my agents")
+                    .popover(isPresented: $showAgents) { AgentsPopover() }
+            }
             NavItem(title: compact ? nil : (appState.processing.isBusy ? "Analyzing" : "Analysis"), icon: "waveform.path",
                     dot: appState.processing.needsAttention ? Theme.Ink.amber
                         : (appState.processing.initialComplete ? Theme.Ink.green : GlowHalo.stops[4]),
@@ -622,6 +631,7 @@ struct HomeView: View {
         needsCodexSignIn && !appState.hasOfferedCodexSignIn
             && !letterShown && !showAnalysis
             && !showWhatsAppPicker && !showIMessagePicker && !showGmailConnect && !showCalendarConnect && !showAppleMailPicker
+            && !showAgents
     }
 
     private func refreshCodexSignIn() async {

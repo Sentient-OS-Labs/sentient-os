@@ -393,6 +393,82 @@ struct HomeSidekickShowcase: View {
     }
 }
 
+struct HomeAgentsShowcase: View {
+    let reducedMotion: Bool
+    let compact: Bool
+    @State private var handedOver = false
+    private static let options = ["3 times", "5 times", "Until it works"]
+
+    /// The row's second line, as the real Agents dropdown writes it: the state, then where it runs.
+    private var stateLine: AttributedString {
+        var line = AttributedString(handedOver ? "Working" : "Has a question")
+        line.foregroundColor = handedOver ? SidekickStyle.secondary : Theme.Ink.amber
+        var place = AttributedString(compact ? " · Claude Code" : " · Claude Code · storefront")
+        place.foregroundColor = SidekickStyle.secondary
+        line.append(place)
+        return line
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: compact ? 12 : 16) {
+            Button {
+                withAnimation(reducedMotion ? nil : .easeInOut(duration: 0.22)) { handedOver.toggle() }
+            } label: {
+                HStack(alignment: .top, spacing: 11) {
+                    HealthDot(color: handedOver ? Theme.Ink.green : HealthDot.warnAmber).padding(.top, 5.5)
+                    VStack(alignment: .leading, spacing: 3.5) {
+                        Text("Fix the checkout retry").font(.system(size: 13, weight: .medium)).foregroundStyle(SidekickStyle.ink)
+                        Text(stateLine).font(.system(size: 11.5)).lineLimit(1)
+                    }
+                    Spacer(minLength: 8)
+                    // Shows the state only; the whole row is the button.
+                    Toggle("", isOn: .constant(handedOver))
+                        .labelsHidden().toggleStyle(.switch).controlSize(.mini).tint(Theme.Ink.green)
+                        .allowsHitTesting(false).accessibilityHidden(true)
+                }
+                .padding(compact ? 12 : 14).frame(maxWidth: .infinity, alignment: .leading)
+                .background(.white.opacity(0.035), in: RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.white.opacity(0.12)))
+                .contentShape(RoundedRectangle(cornerRadius: 12))
+            }
+            .buttonStyle(SidekickPressStyle())
+            .accessibilityLabel("Fix the checkout retry, Claude Code")
+            .accessibilityValue(handedOver ? "Handed over" : "Not handed over")
+            .accessibilityIdentifier("personalSetup.agents.handOver")
+
+            VStack(alignment: .leading, spacing: compact ? 10 : 14) {
+                MonoCaps("THE AGENT ASKED", size: 9, tracking: 1.8, color: Theme.faint)
+                Text("How many times should a failed payment be retried?")
+                    .font(.system(size: compact ? 13 : 14)).foregroundStyle(SidekickStyle.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 7) {
+                    ForEach(Self.options, id: \.self) { option in
+                        let chosen = handedOver && option == Self.options[0]
+                        Text(option).font(.system(size: 11, weight: chosen ? .medium : .regular))
+                            .foregroundStyle(chosen ? Color.black : SidekickStyle.secondary).lineLimit(1)
+                            .padding(.horizontal, 10).padding(.vertical, 6)
+                            .background(chosen ? Color.white : Color.white.opacity(0.04), in: Capsule())
+                    }
+                }
+                if handedOver {
+                    HStack(spacing: 8) {
+                        SidekickMark(size: 14, illuminated: false)
+                        Text("Sentient answered for you").font(.system(size: 11.5, weight: .medium)).foregroundStyle(SidekickStyle.secondary)
+                    }
+                    Text("3 times. Your other payment jobs already stop after three tries.")
+                        .font(.system(size: compact ? 12.5 : 13)).lineSpacing(3).foregroundStyle(SidekickStyle.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("personalSetup.agents.answer")
+                } else {
+                    Text("Waiting for you. Switch the agent on to hand it over.")
+                        .font(.system(size: 12)).foregroundStyle(SidekickStyle.secondary)
+                }
+            }
+            .showcasePaper()
+        }
+    }
+}
+
 private struct ShowcaseSources: View {
     let first: String
     let firstSymbol: String
