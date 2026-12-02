@@ -87,6 +87,7 @@ untouched and rewrites in flight:
 
 - **Requests:** namespace bundles → plain `ns__tool` functions (a mapping is kept per request); history `function_call.namespace` merged into the flattened name; array tool outputs → a string, with images relocated into a following user message; `reasoning` replay items and `include` dropped; server-side-only tool types dropped; and **stale screenshots pruned** so only the newest image survives (local engines skip prompt caching once vision is in the prompt, so a screenshot-per-turn loop re-prefills its whole history every call; the model acts on the newest view by rule, so nothing is lost).
 - **Responses (SSE):** streamed `function_call` items un-flattened back into the `{name, namespace}` shape codex routes on, frames preserved.
+- **Failures sent as HTTP 200:** some gateways answer a failed `/responses` call with HTTP 200 and a JSON error object (Z.AI does this for a missing or wrong key). Codex reads that as an empty stream and retries, so the translator relays it with an error status (the body's `code` when that is an HTTP error status, else 400) and the body unchanged.
 
 A failed bind falls back to dialing the endpoint directly: degraded (tools invisible on naive servers)
 but honest.
