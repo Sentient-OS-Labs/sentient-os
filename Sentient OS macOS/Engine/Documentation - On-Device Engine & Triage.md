@@ -27,7 +27,7 @@ The dependency is the vendored SwiftPM package at `Vendor/LiteRTLM/` (repo root)
 ## The engine (`Engine.swift`)
 
 `Engine` is a Swift actor. `IterativeRun` creates one per run, sized to the largest KV cache any
-selected connector needs (`maxNumTokens`, 4096 by default, 16 384 for chat windows), loads it once
+selected connector needs (`maxNumTokens`, 16 384 for every on-device connector), loads it once
 (~10 s, mostly Metal shader compilation; warm loads are faster), and calls `generate(prompt:imageData:)`
 once per item.
 
