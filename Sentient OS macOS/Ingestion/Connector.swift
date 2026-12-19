@@ -25,7 +25,8 @@ struct Bucket: Sendable {
 
 protocol Connector: Sendable {
     var kind: SourceKind { get }
-    /// Engine KV-cache size for this connector's items (chats feed big windows → `ChatWindowing.kvCacheTokens`; default 4096).
+    /// Engine KV-cache size for this connector's items: prompt + reply share it. The default is sized for
+    /// DENSE text, not typical prose: 8,000 characters of a bank statement or CSV is ~7k tokens.
     var maxTokens: Int { get }
 
     /// Current eligible work-items per bucket, newest-first. `marks` = the current per-bucket pointer
@@ -39,5 +40,5 @@ protocol Connector: Sendable {
 }
 
 extension Connector {
-    var maxTokens: Int { 4096 }
+    var maxTokens: Int { 16_384 }
 }

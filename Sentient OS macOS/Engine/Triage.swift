@@ -181,7 +181,10 @@ enum Triage {
         if artifact.imageData != nil {
             body = "The file is the attached image."
         } else if let text = artifact.text, !text.isEmpty {
-            body = "File content (may be truncated):\n\"\"\"\n\(text)\n\"\"\""
+            // Sources cap CHARACTERS; only a byte cap bounds tokens (see `ChatWindowing`), so without
+            // this a dense or non-Latin document can overflow the KV cache and be lost.
+            let fitted = AppleMailMIME.prefixUTF8(text, limit: ChatWindowing.maxConversationBytes)
+            body = "File content (may be truncated):\n\"\"\"\n\(fitted)\n\"\"\""
         } else {
             body = "(No readable text content — judge from the path and dates.)"
         }
