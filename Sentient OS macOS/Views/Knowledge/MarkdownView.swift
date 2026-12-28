@@ -9,10 +9,11 @@
 //  HomeView's LetterView) rather than a heavy markdown dependency: fenced blocks render verbatim
 //  in monospace with whitespace intact; every other line renders on its own.
 //
-//  Inline text goes through AttributedString for **bold** / *italic* / `code` / [text](url); but
-//  [[wikilinks]] are pre-split out first and rendered as accent links carrying a custom
-//  `sentient-wiki:` URL. An OpenURLAction routes those to onNavigate (jump to the note) and real
-//  http links to onExternal. Unresolved wikilinks render dimmed and inert.
+//  Inline text goes through AttributedString for **bold** / *italic* / `code` / [text](url);
+//  [[wikilinks]] ride through that pass as placeholders (so `**[[Note]]**` stays bold) and come
+//  out as accent links carrying a custom `sentient-wiki:` URL. An OpenURLAction routes those to
+//  onNavigate (jump to the note) and real http links to onExternal. Unresolved wikilinks render
+//  dimmed and inert.
 //
 //  Doc: Views/Knowledge/Documentation - Knowledge Window (Constellation & Reader).md
 //
@@ -162,23 +163,36 @@ struct MarkdownView: View {
 
     // MARK: Inline — standard markdown + [[wikilinks]]
 
-    /// Build the attributed line: split on `[[wikilink]]` tokens, run the surrounding text through
-    /// AttributedString's inline markdown, and turn each wikilink into an accent link (resolved) or
-    /// dimmed text (unresolved).
+    /// Stands in for one wikilink while the line goes through inline markdown.
+    private static let wikiPlaceholder: Character = "\u{E000}"
+
+    /// Build the attributed line: swap each `[[wikilink]]` for a placeholder, run the whole line
+    /// through AttributedString's inline markdown (so emphasis that wraps a link still pairs up),
+    /// then turn each placeholder into an accent link (resolved) or dimmed text (unresolved).
     private func inline(_ text: String) -> AttributedString {
-        var out = AttributedString()
+        var source = ""
+        var links: [String] = []
         var rest = Substring(text)
-        while let open = rest.range(of: "[[") {
-            let before = rest[rest.startIndex..<open.lowerBound]
-            if !before.isEmpty { out += markdownInline(String(before)) }
-            guard let close = rest.range(of: "]]", range: open.upperBound..<rest.endIndex) else {
-                out += markdownInline(String(rest[open.lowerBound...]))   // unterminated — pass through
-                return out
-            }
-            out += wikilink(String(rest[open.upperBound..<close.lowerBound]))
+        while let open = rest.range(of: "[["),
+              let close = rest.range(of: "]]", range: open.upperBound..<rest.endIndex) {
+            source += rest[rest.startIndex..<open.lowerBound].filter { $0 != Self.wikiPlaceholder }
+            source.append(Self.wikiPlaceholder)
+            links.append(String(rest[open.upperBound..<close.lowerBound]))
             rest = rest[close.upperBound...]
         }
-        if !rest.isEmpty { out += markdownInline(String(rest)) }
+        source += rest.filter { $0 != Self.wikiPlaceholder }   // an unterminated [[ passes through
+
+        var out = markdownInline(source)
+        var searchStart = out.startIndex
+        for link in links {
+            guard let slot = out[searchStart...].characters.firstIndex(of: Self.wikiPlaceholder) else { break }
+            let range = slot..<out.characters.index(after: slot)
+            var run = wikilink(link)
+            run.mergeAttributes(out.runs[slot].attributes, mergePolicy: .keepCurrent)
+            let trailing = out.characters.distance(from: range.upperBound, to: out.endIndex)
+            out.replaceSubrange(range, with: run)
+            searchStart = out.characters.index(out.endIndex, offsetBy: -trailing)
+        }
         return out
     }
 
@@ -220,6 +234,7 @@ struct MarkdownView: View {
         - `Identity/` — who Jesai is. Start with [[Jesai Tarun - Current Portrait]].
         - `Sentient OS/` — product thesis and roadmap. See [[Sentient OS Map]].
         - An *unresolved* one: [[Does Not Exist]].
+        - **[[Sentient OS Map]]** in bold, *[[Does Not Exist]]* in italic.
 
         ### Something noticed
 
