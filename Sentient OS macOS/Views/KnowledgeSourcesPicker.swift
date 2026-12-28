@@ -237,14 +237,14 @@ struct KnowledgeSourcesPicker: View {
         if SourceSelection.shouldShowWhatsApp {
             KnowledgeSourcePill(label: "WhatsApp",
                                 detail: protectedDetail(.whatsapp, selected: runWhatsApp && !whatsappChats.isEmpty,
-                                    ready: whatsappChats.isEmpty ? "Choose the chats that matter" : "\(whatsappChats.count) chats selected · Manage"),
+                                    ready: chatSelectionDetail(whatsappChats.count)),
                                 asset: "WhatsAppMark", selected: runWhatsApp && !whatsappChats.isEmpty,
                                 featured: true) { connectProtectedSource(.whatsapp) }
                 .frame(minWidth: 235)
         }
         KnowledgeSourcePill(label: "iMessage",
                             detail: protectedDetail(.imessage, selected: runIMessage && !imessageChats.isEmpty,
-                                ready: imessageChats.isEmpty ? "Choose the chats that matter" : "\(imessageChats.count) chats selected · Manage"),
+                                ready: chatSelectionDetail(imessageChats.count)),
                             asset: "IMessageMark", selected: runIMessage && !imessageChats.isEmpty,
                             featured: true) { connectProtectedSource(.imessage) }
             .frame(minWidth: 235)
@@ -363,6 +363,11 @@ struct KnowledgeSourcesPicker: View {
                         && !ConnectorRegistry.isKBEnabled(source.connector?.slug ?? source.serviceSlug)
                         && (source.usesHostedConnection ? CodexAuth.connectorsLocked : CodexAuth.knowledgeBaseOnly),
                       featured: featured) { selectedConnector = source }
+    }
+
+    private func chatSelectionDetail(_ count: Int) -> String {
+        guard count > 0 else { return "Choose the chats that matter" }
+        return "\(count) \(count == 1 ? "chat" : "chats") selected · Manage"
     }
 
     private func protectedDetail(_ source: ProtectedLocalSource, selected: Bool, ready: String?) -> String? {
